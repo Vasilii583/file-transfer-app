@@ -19,7 +19,7 @@ RELEASE_URL = "https://github.com/Vasilii583/file-transfer-app/releases/latest"
 
 def get_database_url() -> str:
     raw = os.environ.get("DATABASE_URL", "").strip()
-    m = re.search(r'postgres(?:ql)?://[^s"']+', raw)
+    m = re.search(r"""postgres(?:ql)?://[^\s"']+""", raw)
     if not m:
         raise RuntimeError("DATABASE_URL environment variable is not set or invalid")
     return m.group(0)

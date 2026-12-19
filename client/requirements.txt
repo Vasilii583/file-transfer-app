@@ -1,0 +1,4 @@
+customtkinter==5.2.2
+requests==2.32.3
+requests-toolbelt==1.0.0
+windnd==1.0.7
