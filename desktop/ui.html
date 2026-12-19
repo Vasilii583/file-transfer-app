@@ -531,7 +531,24 @@
       });
     }
 
-    setInterval(() => { fetch("/local/ping").catch(() => {}); }, 30000);
+    function sendPing() {
+      fetch("/_ping", { method: "POST", keepalive: true }).catch(() => {});
+    }
+    sendPing();
+    setInterval(sendPing, 2000);
+
+    let closeSent = false;
+    function sendClose() {
+      if (closeSent) return;
+      closeSent = true;
+      try {
+        navigator.sendBeacon("/_close");
+      } catch {
+        fetch("/_close", { method: "POST", keepalive: true }).catch(() => {});
+      }
+    }
+    window.addEventListener("beforeunload", sendClose);
+    window.addEventListener("pagehide", sendClose);
   </script>
 </body>
 </html>

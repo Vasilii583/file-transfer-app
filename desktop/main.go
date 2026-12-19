@@ -87,8 +87,6 @@ var (
 	uploadProg   = &progressState{Phase: "idle"}
 	downloadProg = &progressState{Phase: "idle"}
 	codeCleanRe  = regexp.MustCompile("[^0-9A-Za-z]")
-	lastPingMu   sync.Mutex
-	lastPing     = time.Now()
 )
 
 func getServerURL() string {
@@ -503,6 +501,158 @@ func findAppBrowser() string {
 	return ""
 }
 
+type lifecycleTracker struct {
+	mu               sync.Mutex
+	startedAt        time.Time
+	everConnected    bool
+	lastActivity     time.Time
+	closedAt         time.Time
+	activeOps        int
+	startupGrace     time.Duration
+	heartbeatTimeout time.Duration
+	closeGrace       time.Duration
+}
+
+func newLifecycleTracker(now time.Time, startupGrace, heartbeatTimeout, closeGrace time.Duration) *lifecycleTracker {
+	return &lifecycleTracker{
+		startedAt:        now,
+		lastActivity:     now,
+		startupGrace:     startupGrace,
+		heartbeatTimeout: heartbeatTimeout,
+		closeGrace:       closeGrace,
+	}
+}
+
+func (l *lifecycleTracker) recordActivity(now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.everConnected = true
+	l.lastActivity = now
+	l.closedAt = time.Time{}
+}
+
+func (l *lifecycleTracker) recordClose(now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.everConnected = true
+	l.closedAt = now
+}
+
+func (l *lifecycleTracker) beginOp(now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.everConnected = true
+	l.lastActivity = now
+	l.closedAt = time.Time{}
+	l.activeOps++
+}
+
+func (l *lifecycleTracker) endOp(now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.activeOps > 0 {
+		l.activeOps--
+	}
+	l.lastActivity = now
+}
+
+func (l *lifecycleTracker) shouldShutdown(now time.Time) (bool, string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.activeOps > 0 {
+		return false, ""
+	}
+	if !l.everConnected {
+		if now.Sub(l.startedAt) >= l.startupGrace {
+			return true, "startup_grace_expired"
+		}
+		return false, ""
+	}
+	if !l.closedAt.IsZero() && now.Sub(l.closedAt) >= l.closeGrace {
+		return true, "client_closed"
+	}
+	if now.Sub(l.lastActivity) >= l.heartbeatTimeout {
+		return true, "heartbeat_timeout"
+	}
+	return false, ""
+}
+
+func newAppMux(lc *lifecycleTracker) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/_ready", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	})
+	mux.HandleFunc("/_ping", func(w http.ResponseWriter, r *http.Request) {
+		lc.recordActivity(time.Now())
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("/_close", func(w http.ResponseWriter, r *http.Request) {
+		lc.recordClose(time.Now())
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		lc.recordActivity(time.Now())
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(uiHTML)
+	})
+	mux.HandleFunc("/local/config", func(w http.ResponseWriter, r *http.Request) {
+		lc.recordActivity(time.Now())
+		writeJSON(w, http.StatusOK, map[string]string{
+			"server_url":    getServerURL(),
+			"downloads_dir": getDownloadsDir(),
+		})
+	})
+	mux.HandleFunc("/local/ping", func(w http.ResponseWriter, r *http.Request) {
+		lc.recordActivity(time.Now())
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("/local/upload", func(w http.ResponseWriter, r *http.Request) {
+		lc.beginOp(time.Now())
+		defer lc.endOp(time.Now())
+		handleUpload(w, r)
+	})
+	mux.HandleFunc("/local/upload-progress", func(w http.ResponseWriter, r *http.Request) {
+		lc.recordActivity(time.Now())
+		writeJSON(w, http.StatusOK, uploadProg.snapshot())
+	})
+	mux.HandleFunc("/local/download", func(w http.ResponseWriter, r *http.Request) {
+		lc.beginOp(time.Now())
+		defer lc.endOp(time.Now())
+		handleDownload(w, r)
+	})
+	mux.HandleFunc("/local/download-progress", func(w http.ResponseWriter, r *http.Request) {
+		lc.recordActivity(time.Now())
+		writeJSON(w, http.StatusOK, downloadProg.snapshot())
+	})
+	mux.HandleFunc("/local/open-folder", func(w http.ResponseWriter, r *http.Request) {
+		lc.recordActivity(time.Now())
+		handleOpenFolder(w, r)
+	})
+	mux.HandleFunc("/local/open-file", func(w http.ResponseWriter, r *http.Request) {
+		lc.recordActivity(time.Now())
+		handleOpenFile(w, r)
+	})
+	return mux
+}
+
+func waitUntilReady(readyURL string, timeout time.Duration) bool {
+	client := &http.Client{Timeout: 500 * time.Millisecond}
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		resp, err := client.Get(readyURL)
+		if err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return true
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return false
+}
+
 func main() {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -510,43 +660,26 @@ func main() {
 	}
 	url := "http://" + ln.Addr().String()
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write(uiHTML)
-	})
-	mux.HandleFunc("/local/config", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{
-			"server_url":    getServerURL(),
-			"downloads_dir": getDownloadsDir(),
-		})
-	})
-	mux.HandleFunc("/local/ping", func(w http.ResponseWriter, r *http.Request) {
-		lastPingMu.Lock()
-		lastPing = time.Now()
-		lastPingMu.Unlock()
-		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-	})
-	mux.HandleFunc("/local/upload", handleUpload)
-	mux.HandleFunc("/local/upload-progress", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, uploadProg.snapshot())
-	})
-	mux.HandleFunc("/local/download", handleDownload)
-	mux.HandleFunc("/local/download-progress", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, downloadProg.snapshot())
-	})
-	mux.HandleFunc("/local/open-folder", handleOpenFolder)
-	mux.HandleFunc("/local/open-file", handleOpenFile)
+	lc := newLifecycleTracker(
+		time.Now(),
+		60*time.Second,
+		15*time.Second,
+		2500*time.Millisecond,
+	)
 
-	srv := &http.Server{Handler: mux}
+	srv := &http.Server{Handler: newAppMux(lc)}
 	go func() {
 		_ = srv.Serve(ln)
 	}()
 
+	// Ensure 127.0.0.1 HTTP server is bound and responding before launching browser.
+	_ = waitUntilReady(url+"/_ready", 3*time.Second)
+
+	var profileDir string
 	browser := findAppBrowser()
+	launched := false
 	if browser != "" {
-		profileDir, _ := os.MkdirTemp("", "filetransfer-profile-*")
-		defer os.RemoveAll(profileDir)
+		profileDir, _ = os.MkdirTemp("", "filetransfer-profile-*")
 		cmd := exec.Command(
 			browser,
 			"--app="+url,
@@ -554,25 +687,33 @@ func main() {
 			"--user-data-dir="+profileDir,
 			"--no-first-run",
 			"--no-default-browser-check",
+			"--new-window",
 		)
 		if err := cmd.Start(); err == nil {
-			_ = cmd.Wait()
-			_ = srv.Shutdown(context.Background())
-			return
+			launched = true
+			// Reap the launcher process without shutting down the local server:
+			// on Windows, Edge/Chrome may hand off to an existing/broker process
+			// and exit immediately while the app window stays open.
+			go func() {
+				_ = cmd.Wait()
+			}()
 		}
 	}
 
-	// Fallback: open in default browser and exit after 10 min of idle
-	if runtime.GOOS == "windows" {
+	if !launched && runtime.GOOS == "windows" {
 		_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
 	}
-	for {
-		time.Sleep(10 * time.Second)
-		lastPingMu.Lock()
-		idle := time.Since(lastPing)
-		lastPingMu.Unlock()
-		if idle > 10*time.Minute {
-			_ = srv.Shutdown(context.Background())
+
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for range ticker.C {
+		if done, _ := lc.shouldShutdown(time.Now()); done {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_ = srv.Shutdown(ctx)
+			cancel()
+			if profileDir != "" {
+				_ = os.RemoveAll(profileDir)
+			}
 			return
 		}
 	}
