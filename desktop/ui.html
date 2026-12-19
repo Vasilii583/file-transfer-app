@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Передача файлов</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-2: #0b1220;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --success: #22c55e;
+      --error: #f87171;
+    }
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px 24px 16px;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    h1 { margin: 0; font-size: 22px; font-weight: 700; }
+    .subtitle { margin: 4px 0 16px; font-size: 13px; color: var(--muted); }
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: var(--surface-2);
+      padding: 5px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      margin-bottom: 16px;
+    }
+    .tab-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tab-btn.active {
+      background: var(--primary);
+      color: #fff;
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      flex: 1;
+      display: none;
+      flex-direction: column;
+    }
+    .panel.active { display: flex; }
+
+    .dropzone {
+      border: 2px dashed #475569;
+      border-radius: 14px;
+      background: rgba(15, 23, 42, 0.55);
+      padding: 26px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      margin-bottom: 14px;
+    }
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--primary);
+      background: rgba(59, 130, 246, 0.12);
+    }
+    .drop-icon { font-size: 34px; margin-bottom: 8px; }
+    .drop-title { font-size: 15px; font-weight: 600; word-break: break-word; }
+    .drop-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      color: #cbd5e1;
+      margin-bottom: 14px;
+      cursor: pointer;
+    }
+    .checkbox-row input { width: 17px; height: 17px; accent-color: var(--primary); cursor: pointer; }
+
+    .btn {
+      width: 100%;
+      border: none;
+      border-radius: 10px;
+      padding: 12px 16px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--primary);
+      color: #fff;
+      transition: background 0.15s ease, opacity 0.15s ease;
+    }
+    .btn:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-secondary {
+      background: #334155;
+      color: #f8fafc;
+    }
+    .btn-secondary:hover:not(:disabled) { background: #475569; }
+    .btn-green {
+      background: #0f766e;
+      color: #fff;
+    }
+    .btn-green:hover:not(:disabled) { background: #115e59; }
+
+    .progress-wrap {
+      height: 10px;
+      background: var(--surface-2);
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 14px 0 8px;
+      border: 1px solid #1e293b;
+    }
+    .progress-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #3b82f6, #60a5fa);
+      transition: width 0.15s linear;
+    }
+    .status {
+      font-size: 13px;
+      color: var(--muted);
+      min-height: 20px;
+      line-height: 1.4;
+    }
+    .status.error { color: var(--error); }
+    .status.success { color: var(--success); }
+
+    .result-card {
+      margin-top: 14px;
+      background: #172554;
+      border: 1px solid #1d4ed8;
+      border-radius: 14px;
+      padding: 16px;
+      text-align: center;
+      display: none;
+    }
+    .result-card.show { display: block; }
+    .result-label { font-size: 13px; color: #bfdbfe; }
+    .code-display {
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 42px;
+      font-weight: 800;
+      letter-spacing: 3px;
+      color: #fff;
+      margin: 6px 0 12px;
+      user-select: text;
+    }
+    .btn-row {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      margin-bottom: 10px;
+    }
+    .btn-row .btn { width: auto; padding: 9px 16px; font-size: 13px; }
+    .result-meta { font-size: 12px; color: #93c5fd; line-height: 1.45; word-break: break-word; }
+
+    .recv-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding-top: 14px;
+    }
+    .recv-label { font-size: 15px; font-weight: 600; margin-bottom: 14px; text-align: center; }
+    .code-input {
+      width: 260px;
+      height: 58px;
+      border-radius: 12px;
+      border: 2px solid var(--border);
+      background: var(--surface-2);
+      color: #fff;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 30px;
+      font-weight: 700;
+      text-align: center;
+      letter-spacing: 3px;
+      outline: none;
+      margin-bottom: 16px;
+      user-select: text;
+    }
+    .code-input:focus { border-color: var(--primary); }
+    .recv-btn { width: 260px; }
+    .recv-progress-area { width: 100%; margin-top: 8px; }
+    .saved-card {
+      width: 100%;
+      margin-top: 14px;
+      background: rgba(20, 83, 45, 0.35);
+      border: 1px solid #166534;
+      border-radius: 12px;
+      padding: 14px;
+      text-align: center;
+      display: none;
+    }
+    .saved-card.show { display: block; }
+    .saved-path {
+      font-size: 12px;
+      color: #bbf7d0;
+      margin-bottom: 12px;
+      word-break: break-all;
+      user-select: text;
+    }
+    .footer {
+      text-align: center;
+      font-size: 11px;
+      color: #64748b;
+      margin-top: 12px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Передача файлов</h1>
+  <div class="subtitle">Отправьте файл с одного компьютера и получите по коду на другом</div>
+
+  <div class="tabs">
+    <button class="tab-btn active" id="tab-send" onclick="switchTab('send')">Отправить</button>
+    <button class="tab-btn" id="tab-recv" onclick="switchTab('recv')">Получить</button>
+  </div>
+
+  <!-- SEND PANEL -->
+  <div class="panel active" id="panel-send">
+    <input type="file" id="file-input" style="display:none" />
+    <div class="dropzone" id="dropzone">
+      <div class="drop-icon" id="drop-icon">📁</div>
+      <div class="drop-title" id="drop-title">Перетащите файл сюда или нажмите, чтобы выбрать</div>
+      <div class="drop-sub" id="drop-sub">Максимальный размер файла — 50 МБ</div>
+    </div>
+
+    <label class="checkbox-row">
+      <input type="checkbox" id="one-time" />
+      <span>Удалить файл после первого скачивания</span>
+    </label>
+
+    <button class="btn" id="send-btn" disabled onclick="startUpload()">Отправить файл</button>
+
+    <div class="progress-wrap"><div class="progress-bar" id="send-bar"></div></div>
+    <div class="status" id="send-status">Выберите файл для отправки</div>
+
+    <div class="result-card" id="result-card">
+      <div class="result-label">Код для получения файла:</div>
+      <div class="code-display" id="code-display">000-000</div>
+      <div class="btn-row">
+        <button class="btn" id="copy-btn" onclick="copyCode()">Копировать код</button>
+        <button class="btn btn-secondary" onclick="resetSend()">Новый файл</button>
+      </div>
+      <div class="result-meta" id="result-meta"></div>
+    </div>
+  </div>
+
+  <!-- RECEIVE PANEL -->
+  <div class="panel" id="panel-recv">
+    <div class="recv-box">
+      <div class="recv-label">Введите 6-значный код с другого компьютера</div>
+      <input class="code-input" id="code-input" placeholder="482-915" maxlength="12" autocomplete="off" />
+      <button class="btn recv-btn" id="recv-btn" onclick="startDownload()">Получить файл</button>
+
+      <div class="recv-progress-area">
+        <div class="progress-wrap"><div class="progress-bar" id="recv-bar"></div></div>
+        <div class="status" id="recv-status" style="text-align:center">Введите код (можно с дефисом или без)</div>
+      </div>
+
+      <div class="saved-card" id="saved-card">
+        <div class="saved-path" id="saved-path"></div>
+        <div class="btn-row" style="margin-bottom:0">
+          <button class="btn" onclick="openFolder()">Открыть папку</button>
+          <button class="btn btn-green" onclick="openFile()">Открыть файл</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">Максимум 50 МБ • Хранение 24 ч • Автоудаление</div>
+
+  <script>
+    const MAX_SIZE = 50 * 1024 * 1024;
+    let selectedFile = null;
+    let lastCode = "";
+    let lastSavedPath = "";
+    let busy = false;
+
+    function formatSize(bytes) {
+      const units = ["Б", "КБ", "МБ", "ГБ"];
+      let s = bytes, i = 0;
+      while (s >= 1024 && i < units.length - 1) { s /= 1024; i++; }
+      return i === 0 ? s + " " + units[i] : s.toFixed(1) + " " + units[i];
+    }
+
+    function formatCode(code) {
+      const c = String(code || "").replace(/\D/g, "");
+      return c.length === 6 ? c.slice(0, 3) + "-" + c.slice(3) : code;
+    }
+
+    function formatExpiry(iso) {
+      try {
+        const d = new Date(iso);
+        return d.toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+      } catch { return "24 ч"; }
+    }
+
+    function switchTab(tab) {
+      document.getElementById("tab-send").classList.toggle("active", tab === "send");
+      document.getElementById("tab-recv").classList.toggle("active", tab === "recv");
+      document.getElementById("panel-send").classList.toggle("active", tab === "send");
+      document.getElementById("panel-recv").classList.toggle("active", tab === "recv");
+      if (tab === "recv") document.getElementById("code-input").focus();
+    }
+
+    function setSendStatus(text, kind = "") {
+      const el = document.getElementById("send-status");
+      el.textContent = text;
+      el.className = "status" + (kind ? " " + kind : "");
+    }
+
+    function setRecvStatus(text, kind = "") {
+      const el = document.getElementById("recv-status");
+      el.textContent = text;
+      el.className = "status" + (kind ? " " + kind : "");
+    }
+
+    // Drag & drop + file picker
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("file-input");
+
+    dropzone.addEventListener("click", () => { if (!busy) fileInput.click(); });
+    fileInput.addEventListener("change", () => {
+      if (fileInput.files && fileInput.files[0]) selectFile(fileInput.files[0]);
+    });
+
+    ["dragenter", "dragover"].forEach(ev => {
+      window.addEventListener(ev, e => { e.preventDefault(); e.stopPropagation(); dropzone.classList.add("dragover"); });
+    });
+    ["dragleave", "drop"].forEach(ev => {
+      window.addEventListener(ev, e => { e.preventDefault(); e.stopPropagation(); dropzone.classList.remove("dragover"); });
+    });
+    window.addEventListener("drop", e => {
+      if (busy) return;
+      const files = e.dataTransfer && e.dataTransfer.files;
+      if (files && files[0]) {
+        switchTab("send");
+        selectFile(files[0]);
+      }
+    });
+
+    function selectFile(file) {
+      if (file.size > MAX_SIZE) {
+        selectedFile = null;
+        document.getElementById("send-btn").disabled = true;
+        setSendStatus("Файл «" + file.name + "» слишком большой (" + formatSize(file.size) + "). Максимум — 50 МБ.", "error");
+        return;
+      }
+      selectedFile = file;
+      document.getElementById("result-card").classList.remove("show");
+      document.getElementById("drop-icon").textContent = "📄";
+      document.getElementById("drop-title").textContent = file.name;
+      document.getElementById("drop-sub").textContent = "Размер: " + formatSize(file.size) + " • Нажмите, чтобы выбрать другой";
+      document.getElementById("send-btn").disabled = false;
+      document.getElementById("send-bar").style.width = "0%";
+      setSendStatus("Файл готов к отправке.");
+    }
+
+    function resetSend() {
+      selectedFile = null;
+      lastCode = "";
+      fileInput.value = "";
+      document.getElementById("result-card").classList.remove("show");
+      document.getElementById("drop-icon").textContent = "📁";
+      document.getElementById("drop-title").textContent = "Перетащите файл сюда или нажмите, чтобы выбрать";
+      document.getElementById("drop-sub").textContent = "Максимальный размер файла — 50 МБ";
+      document.getElementById("send-btn").disabled = true;
+      document.getElementById("send-bar").style.width = "0%";
+      setSendStatus("Выберите файл для отправки");
+    }
+
+    async function startUpload() {
+      if (busy || !selectedFile) return;
+      busy = true;
+      document.getElementById("send-btn").disabled = true;
+      document.getElementById("one-time").disabled = true;
+      document.getElementById("result-card").classList.remove("show");
+      document.getElementById("send-bar").style.width = "0%";
+      setSendStatus("Подключение к серверу (первый запуск может занять до 40 сек)...");
+
+      const fd = new FormData();
+      fd.append("file", selectedFile, selectedFile.name);
+      fd.append("one_time", document.getElementById("one-time").checked ? "true" : "false");
+
+      const poll = setInterval(async () => {
+        try {
+          const r = await fetch("/local/upload-progress");
+          const p = await r.json();
+          if (p.phase === "connecting" || p.phase === "uploading") {
+            document.getElementById("send-bar").style.width = Math.round(p.percent || 0) + "%";
+            if (p.message) setSendStatus(p.message);
+          }
+        } catch {}
+      }, 250);
+
+      try {
+        const resp = await fetch("/local/upload", { method: "POST", body: fd });
+        const data = await resp.json();
+        if (!resp.ok) {
+          throw new Error(data.detail || "Ошибка загрузки (HTTP " + resp.status + ")");
+        }
+        lastCode = String(data.code || "");
+        document.getElementById("send-bar").style.width = "100%";
+        document.getElementById("code-display").textContent = formatCode(lastCode);
+        const extra = data.one_time ? "Удалится сразу после первого скачивания" : "Хранится до " + formatExpiry(data.expires_at);
+        document.getElementById("result-meta").textContent = data.filename + " • " + formatSize(data.file_size) + " • " + extra;
+        document.getElementById("result-card").classList.add("show");
+        setSendStatus("Файл успешно загружен! Передайте код на второй компьютер.", "success");
+      } catch (err) {
+        document.getElementById("send-bar").style.width = "0%";
+        setSendStatus(err.message || "Ошибка отправки файла", "error");
+      } finally {
+        clearInterval(poll);
+        busy = false;
+        document.getElementById("one-time").disabled = false;
+        document.getElementById("send-btn").disabled = !selectedFile;
+      }
+    }
+
+    async function copyCode() {
+      if (!lastCode) return;
+      try {
+        await navigator.clipboard.writeText(lastCode);
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = lastCode;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      }
+      const btn = document.getElementById("copy-btn");
+      btn.textContent = "Скопировано ✓";
+      setTimeout(() => { btn.textContent = "Копировать код"; }, 2000);
+    }
+
+    document.getElementById("code-input").addEventListener("keydown", e => {
+      if (e.key === "Enter") startDownload();
+    });
+
+    async function startDownload() {
+      if (busy) return;
+      const raw = document.getElementById("code-input").value.trim();
+      const clean = raw.replace(/[^0-9A-Za-z]/g, "");
+      if (clean.length < 4) {
+        setRecvStatus("Введите корректный 6-значный код.", "error");
+        return;
+      }
+
+      busy = true;
+      document.getElementById("recv-btn").disabled = true;
+      document.getElementById("code-input").disabled = true;
+      document.getElementById("saved-card").classList.remove("show");
+      document.getElementById("recv-bar").style.width = "0%";
+      setRecvStatus("Подключение к серверу (первый запуск может занять до 40 сек)...");
+
+      const poll = setInterval(async () => {
+        try {
+          const r = await fetch("/local/download-progress");
+          const p = await r.json();
+          if (p.phase === "connecting" || p.phase === "downloading") {
+            document.getElementById("recv-bar").style.width = Math.round(p.percent || 0) + "%";
+            if (p.phase === "downloading" && p.total > 0) {
+              setRecvStatus("Скачивание... " + Math.round(p.percent) + "% (" + formatSize(p.sent) + " / " + formatSize(p.total) + ")");
+            } else if (p.message) {
+              setRecvStatus(p.message);
+            }
+          }
+        } catch {}
+      }, 250);
+
+      try {
+        const resp = await fetch("/local/download", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code: clean })
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          throw new Error(data.detail || "Ошибка скачивания (HTTP " + resp.status + ")");
+        }
+        lastSavedPath = data.saved_path;
+        document.getElementById("recv-bar").style.width = "100%";
+        document.getElementById("saved-path").textContent = "Сохранено: " + data.saved_path;
+        document.getElementById("saved-card").classList.add("show");
+        setRecvStatus("Готово! Файл «" + data.filename + "» (" + formatSize(data.file_size) + ") скачан.", "success");
+      } catch (err) {
+        document.getElementById("recv-bar").style.width = "0%";
+        setRecvStatus(err.message || "Ошибка скачивания", "error");
+      } finally {
+        clearInterval(poll);
+        busy = false;
+        document.getElementById("recv-btn").disabled = false;
+        document.getElementById("code-input").disabled = false;
+      }
+    }
+
+    async function openFolder() {
+      if (!lastSavedPath) return;
+      await fetch("/local/open-folder", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: lastSavedPath })
+      });
+    }
+
+    async function openFile() {
+      if (!lastSavedPath) return;
+      await fetch("/local/open-file", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: lastSavedPath })
+      });
+    }
+
+    setInterval(() => { fetch("/local/ping").catch(() => {}); }, 30000);
+  </script>
+</body>
+</html>

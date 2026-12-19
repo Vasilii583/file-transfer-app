@@ -111,13 +111,14 @@ def build_content_disposition(filename: str) -> str:
     if not safe_name:
         safe_name = "file"
     ascii_fallback = re.sub(r'[^A-Za-z0-9._ -]', "_", safe_name).strip()
-    if not ascii_fallback or ascii_fallback.replace("_", "").replace(".", "") == "":
+    stem_ascii = os.path.splitext(ascii_fallback)[0].replace("_", "").strip()
+    if not stem_ascii:
         ext = os.path.splitext(safe_name)[1]
         ext_ascii = re.sub(r"[^A-Za-z0-9.]", "", ext)
         ascii_fallback = f"download{ext_ascii}"
     ascii_fallback = ascii_fallback.replace('"', "")
     utf8_encoded = quote(safe_name, safe="")
-    return f'attachment; filename="{ascii_fallback}"; filename*=UTF-8''{utf8_encoded}'
+    return f'attachment; filename="{ascii_fallback}"; filename*=UTF-8\x27\x27{utf8_encoded}'
 
 
 @asynccontextmanager
